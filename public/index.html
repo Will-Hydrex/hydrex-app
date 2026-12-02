@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hydrex app: test page</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 2rem 1rem; text-align: center; color: #222; }
+    h1 { font-size: 1.5rem; }
+    p { font-size: 1.1rem; }
+    .ok { display: inline-block; margin-top: 1rem; padding: 0.75rem 1.5rem; background: #1f6fb2; color: #fff; border-radius: 0.5rem; font-size: 1.2rem; }
+  </style>
+</head>
+<body>
+  <h1>Hydrex app</h1>
+  <p>This is a test page. If you can see it, publishing works.</p>
+  <div class="ok">Test page is live</div>
+  <p id="now"></p>
+  <script>
+    document.getElementById('now').textContent =
+      'Auckland time now: ' + new Date().toLocaleString('en-NZ', { timeZone: 'Pacific/Auckland' });
+  </script>
+</body>
+</html>
