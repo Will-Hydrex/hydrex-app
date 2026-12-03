@@ -3,22 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hydrex app: test page</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 2rem 1rem; text-align: center; color: #222; }
-    h1 { font-size: 1.5rem; }
-    p { font-size: 1.1rem; }
-    .ok { display: inline-block; margin-top: 1rem; padding: 0.75rem 1.5rem; background: #1f6fb2; color: #fff; border-radius: 0.5rem; font-size: 1.2rem; }
-  </style>
+  <meta name="theme-color" content="#1d63ad">
+  <title>Hydrex</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&amp;display=swap">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Hydrex app</h1>
-  <p>This is a test page. If you can see it, publishing works.</p>
-  <div class="ok">Test page is live</div>
-  <p id="now"></p>
-  <script>
-    document.getElementById('now').textContent =
-      'Auckland time now: ' + new Date().toLocaleString('en-NZ', { timeZone: 'Pacific/Auckland' });
-  </script>
+  <div id="app"></div>
+  <noscript><p style="padding:16px">This app needs JavaScript turned on.</p></noscript>
+  <script src="api.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

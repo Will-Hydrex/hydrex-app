@@ -1,0 +1,122 @@
+/* Hydrex app: mobile first. Large buttons, minimal typing. */
+:root {
+  --blue: #1d63ad;
+  --blue-dark: #2e3a80;
+  --grey: #646464;
+  --ink: #212529;
+  --muted: #55575a;
+  --line: #d9dadc;
+  --error: #9a3a00;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 18px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: #f4f5f6;
+}
+
+h1 {
+  margin: 0 0 12px;
+  font-family: 'Montserrat', system-ui, sans-serif;
+  font-size: 26px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: #fff;
+  border-bottom: 4px solid var(--grey);
+}
+
+.brand {
+  font-family: 'Montserrat', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 24px;
+  color: var(--blue);
+}
+
+.who { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.who-name { font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.page { max-width: 520px; margin: 0 auto; padding: 16px; }
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.card p { margin: 0; }
+.muted { color: var(--muted); }
+
+label { font-weight: 600; }
+
+input[type='email'],
+input[type='password'],
+input[type='text'] {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 12px;
+  font-size: 18px;
+  border: 1px solid #85878a;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
+.check input { width: 24px; height: 24px; }
+
+button { font: inherit; cursor: pointer; }
+
+button.primary,
+button.secondary {
+  min-height: 56px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 18px;
+}
+
+button.primary { border: 0; background: var(--blue); color: #fff; }
+button.primary:disabled { opacity: 0.7; cursor: default; }
+button.secondary { border: 1px solid var(--blue); background: #fff; color: var(--blue-dark); }
+
+button.link {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--blue-dark);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+button:focus-visible,
+input:focus-visible { outline: 3px solid #1b2458; outline-offset: 2px; }
+
+.error { min-height: 1.45em; color: var(--error); font-weight: 600; }
+
+.stats { display: flex; gap: 12px; margin: 8px 0 0; padding: 0; list-style: none; }
+.stats li {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #e3f1fb;
+}
+.stat-value { font-family: 'Montserrat', system-ui, sans-serif; font-size: 30px; font-weight: 700; color: #1b2458; }
+.stat-label { color: var(--muted); font-size: 15px; }
