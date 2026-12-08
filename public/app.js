@@ -389,7 +389,7 @@
     }
     const editing = !!r.id;
     const names = Object.fromEntries(trucks.map((t) => [t.id, t.name]));
-    const f = { client: '', address: '', cname: '', phone: '', first: '', last: '', start: '07:00', end: '12:00', scope: '', po: '', trucks: {} };
+    const f = { client: '', address: '', cname: '', phone: '', first: '', last: '', start: '', end: '', scope: '', po: '', trucks: {} };
     let span = 0;
     if (job) {
       Object.assign(f, {
@@ -515,7 +515,8 @@
       if (!Object.keys(f.trucks).length) { error.textContent = 'Add at least one truck.'; return; }
       if (!f.first || !f.last) { error.textContent = 'Choose the first and last day.'; return; }
       if (f.last < f.first) { error.textContent = 'The last day cannot be before the first day.'; return; }
-      if (!f.start || !f.end || f.end <= f.start) { error.textContent = 'Check the start and finish times. Finish must be after start.'; return; }
+      if (!f.start || !f.end) { error.textContent = 'Choose the start and finish times.'; return; }
+      if (f.end <= f.start) { error.textContent = 'The finish time must be after the start time.'; return; }
       saveButton.disabled = true;
       try {
         ticket += 1;
