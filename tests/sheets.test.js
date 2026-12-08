@@ -96,3 +96,16 @@ test('a refused sheet is not retried over and over', async () => {
   await s.sync();
   assert.strictEqual(api.calls.length, before);
 });
+
+test('delays or issues is optional and is sent with the sheet', async () => {
+  const api = fakeApi();
+  const s = createSheetStore({ storage: memory(), api, newId: () => 'id1' });
+  s.put('b1', 'd', { arrived: '07:00', left: '12:00', scope: 'Done', delays: '  Truck stuck in mud  ' });
+  assert.strictEqual(s.submit('b1', 'd'), '');
+  await s.sync();
+  assert.strictEqual(api.calls[api.calls.length - 1].row.delays_issues, 'Truck stuck in mud');
+  s.put('b2', 'd', { arrived: '07:00', left: '12:00', scope: 'Done' });
+  assert.strictEqual(s.submit('b2', 'd'), '');
+  await s.sync();
+  assert.strictEqual(api.calls[api.calls.length - 1].row.delays_issues, null);
+});

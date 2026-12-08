@@ -34,7 +34,7 @@
       const k = keyOf(booking, date);
       if (!data[k]) {
         data[k] = {
-          id: newId(), booking_id: booking, sheet_date: date, scope: '', arrived: '', left: '',
+          id: newId(), booking_id: booking, sheet_date: date, scope: '', arrived: '', left: '', delays: '',
           submitted: false, dirty: false, onServer: false, rev: 0, error: '',
         };
       }
@@ -75,7 +75,7 @@
       const rec = get(booking, date);
       const fields = {
         id: server.id, booking_id: booking, sheet_date: date,
-        scope: server.scope_completed || '', arrived: (server.time_arrived || '').slice(0, 5), left: (server.time_left || '').slice(0, 5),
+        scope: server.scope_completed || '', delays: server.delays_issues || '', arrived: (server.time_arrived || '').slice(0, 5), left: (server.time_left || '').slice(0, 5),
         submitted: server.status === 'submitted', dirty: false, onServer: true, rev: 0, error: '',
       };
       if (!rec || !rec.dirty) {
@@ -101,6 +101,7 @@
         id: rec.id, booking_id: rec.booking_id, sheet_date: rec.sheet_date,
         status: rec.submitted ? 'submitted' : 'draft',
         scope_completed: rec.scope || null, time_arrived: rec.arrived || null, time_left: rec.left || null,
+        delays_issues: (rec.delays || '').trim() || null,
       };
     }
 

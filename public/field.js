@@ -208,7 +208,8 @@
           el('section', { class: 'card' },
             el('p', null, el('strong', null, 'Arrived: '), rec.arrived),
             el('p', null, el('strong', null, 'Left: '), rec.left),
-            el('p', null, el('strong', null, 'Work: '), rec.scope)),
+            el('p', null, el('strong', null, 'Work: '), rec.scope),
+            rec.delays ? el('p', null, el('strong', null, 'Delays or issues: '), rec.delays) : null),
           el('p', { class: 'muted' }, 'Need a change? Contact the office.'));
         return;
       }
@@ -222,14 +223,17 @@
       const arrived = el('input', { type: 'time', 'aria-label': 'Arrived on site' });
       const left = el('input', { type: 'time', 'aria-label': 'Left site' });
       const work = el('textarea', { rows: '4', 'aria-label': 'Work completed' });
+      const delays = el('textarea', { rows: '3', 'aria-label': 'Delays or issues' });
       arrived.value = rec ? rec.arrived : ''; left.value = rec ? rec.left : ''; work.value = rec ? rec.scope : '';
+      delays.value = rec ? rec.delays || '' : '';
       const put = (patch) => { error.textContent = ''; store.put(id, date, patch); mark(); };
       arrived.addEventListener('change', () => put({ arrived: arrived.value }));
       left.addEventListener('change', () => put({ left: left.value }));
       work.addEventListener('input', () => put({ scope: work.value }));
+      delays.addEventListener('input', () => put({ delays: delays.value }));
       const submit = el('button', { type: 'button', class: 'primary' }, 'Submit job sheet');
       submit.addEventListener('click', async () => {
-        put({ arrived: arrived.value, left: left.value, scope: work.value });
+        put({ arrived: arrived.value, left: left.value, scope: work.value, delays: delays.value });
         const problem = store.submit(id, date);
         if (problem) { error.textContent = problem; return; }
         submit.disabled = true;
@@ -249,6 +253,8 @@
             work.value = work.value.trim() ? work.value.trim() + '\n' + (job.scope || '') : job.scope || '';
             put({ scope: work.value });
           } }, 'Done as booked: copy the scope'),
+          el('label', null, 'Delays or issues (optional)'),
+          delays,
           el('p', { class: 'muted small' }, 'Photos are added in the next update.'),
           error, submit, saved,
           el('p', { class: 'muted small' }, 'Drafts save as you type. Once submitted, only the office can edit.')));
