@@ -116,7 +116,70 @@
     return out;
   }
 
-  const api = { TZ, toInstant, addDays, daysBetween, dateOf, timeOf, showDate, windows, fromRow, overlaps, findClashes, today: () => parts(Date.now()).date };
+
+  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const weekday = (date) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+  const dayName = (date) => DAY_NAMES[weekday(date)];
+  // The Monday of the week that holds this date.
+  const mondayOf = (date) => addDays(date, -((weekday(date) + 6) % 7));
+  // "Mon 14/12/2026"
+  const showDay = (date) => dayName(date) + ' ' + showDate(date);
+
+  // Lays one Monday-to-Sunday week out for the truck by day view.
+  // bookings need jobs.status; cancelled jobs are left out. Returns the 7 days of each truck.
+  function buildWeek(monday, truckIds, bookings, downtime) {
+    const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+    const byTruck = {};
+    const clashes = [];
+    truckIds.forEach((id) => {
+      byTruck[id] = days.map((day) => {
+        const chips = [];
+        const downs = [];
+        bookings.forEach((b) => {
+          if (b.truck_id !== id || (b.jobs && b.jobs.status === 'cancelled')) return;
+          const r = fromRow(b);
+          if (day >= r.firstDay && day <= r.lastDay) chips.push({ row: b, start: r.start, end: r.end, clash: false });
+        });
+        downtime.forEach((d) => {
+          if (d.truck_id !== id) return;
+          const r = fromRow(d);
+          if (day >= r.firstDay && day <= r.lastDay) downs.push({ row: d, start: r.start, end: r.end, allDay: r.allDay });
+        });
+        chips.sort((a, b) => a.start.localeCompare(b.start));
+        chips.forEach((a) => {
+          const hitsJob = chips.some((b) => b !== a && a.start < b.end && b.start < a.end);
+          const hitsDown = downs.some((d) => d.allDay || (a.start < d.end && d.start < a.end));
+          if (hitsJob || hitsDown) a.clash = true;
+        });
+        const clash = chips.some((c) => c.clash);
+        if (clash) clashes.push({ truckId: id, day });
+        return { day, chips, downs, clash, free: !chips.length && !downs.length };
+      });
+    });
+    return { days, byTruck, clashes };
+  }
+
+  // Bookings and other downtime in the way of a new truck downtime, worded for the office.
+  function inTheWayOfDowntime(candidate, truckId, bookings, downtime, ignoreDowntimeId) {
+    const out = [];
+    bookings.forEach((b) => {
+      if (b.truck_id !== truckId || (b.jobs && b.jobs.status === 'cancelled')) return;
+      const r = fromRow(b);
+      if (!overlaps(candidate, r)) return;
+      out.push((b.jobs && b.jobs.client_name || 'A job') + ' is booked ' + showDate(r.firstDay) +
+        (r.lastDay !== r.firstDay ? ' to ' + showDate(r.lastDay) : '') + ', ' + r.start + ' to ' + r.end + '.');
+    });
+    downtime.forEach((d) => {
+      if (d.truck_id !== truckId || d.id === ignoreDowntimeId) return;
+      const r = fromRow(d);
+      if (!overlaps(candidate, r)) return;
+      out.push('Already down for ' + (REASONS[d.reason] || d.reason) + ' (' + showDate(r.firstDay) +
+        (r.lastDay !== r.firstDay ? ' to ' + showDate(r.lastDay) : '') + ').');
+    });
+    return out;
+  }
+
+  const api = { REASONS, DAY_NAMES, dayName, mondayOf, showDay, buildWeek, inTheWayOfDowntime, TZ, toInstant, addDays, daysBetween, dateOf, timeOf, showDate, windows, fromRow, overlaps, findClashes, today: () => parts(Date.now()).date };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.HydrexSchedule = api;
 })(typeof window !== 'undefined' ? window : globalThis);

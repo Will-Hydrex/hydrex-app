@@ -189,6 +189,17 @@
       return rows[0];
     }
 
+    // Deletes one row by id. Nothing deleted means not allowed.
+    async function remove(table, id) {
+      const res = await rest(table + '?id=eq.' + encodeURIComponent(id), {
+        method: 'DELETE',
+        headers: { Prefer: 'return=representation' },
+      });
+      if (!res.ok) throw await saveFailure(res);
+      const rows = await res.json();
+      if (!rows.length) throw new AppError('denied', 'You are not allowed to make that change.');
+    }
+
     // Runs a database function (used to save a job and its trucks in one step).
     async function rpc(name, args) {
       const res = await rest('rpc/' + name, {
@@ -234,6 +245,7 @@
       update,
       insert,
       rpc,
+      remove,
       hasSession: () => !!session,
       email: () => (session && session.user && session.user.email) || '',
     };

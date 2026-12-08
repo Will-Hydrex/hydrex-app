@@ -14,10 +14,15 @@
       else if (v === true) node.setAttribute(k, '');
       else if (v !== false && v != null) node.setAttribute(k, v);
     });
-    kids.flat().forEach((kid) => {
+    kids.flat(Infinity).forEach((kid) => {
       if (kid != null) node.append(kid);
     });
     return node;
+  }
+
+  // Lists of elements can be nested; this flattens them and drops empty slots.
+  function flat(...parts) {
+    return parts.flat(Infinity).filter((x) => x != null);
   }
 
   function render(...parts) {
@@ -143,7 +148,7 @@
   let current = null; // the signed-in office person, so the menu works without reloading
 
   function menu(active) {
-    const links = [['#/', 'Home'], ['#/jobs', 'Jobs'], ['#/trucks', 'Trucks'], ['#/staff', 'Staff']];
+    const links = [['#/', 'Week'], ['#/jobs', 'Jobs'], ['#/trucks', 'Trucks'], ['#/staff', 'Staff']];
     return el(
       'nav',
       { class: 'menu', 'aria-label': 'Office menu' },
@@ -157,6 +162,17 @@
     render(...page(profile, menu(active), ...content));
   }
 
+  // The week view needs more width than the other pages.
+  function widePage(profile, active, ...content) {
+    render(header(profile), el('main', { class: 'page wide' }, menu(active), ...content));
+  }
+
+  // Where the Back button on a job goes: the screen the person came from.
+  let backTo = { href: '#/', label: 'Back to week view' };
+  function setBack(href, label) {
+    return () => { backTo = { href, label }; };
+  }
+
   const ID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
 
   function route() {
@@ -164,14 +180,18 @@
     let m;
     if (['/jobs', '/trucks', '/staff'].includes(hash)) return { name: hash.slice(1) };
     if (hash === '/new') return { name: 'form' };
+    if (hash === '/downtime/new') return { name: 'downtime' };
+    if ((m = hash.match(new RegExp('^/downtime/' + ID + '$')))) return { name: 'downtime', id: m[1] };
+    if ((m = hash.match(/^\/week\/(\d{4}-\d{2}-\d{2})$/))) return { name: 'week', date: m[1] };
     if ((m = hash.match(new RegExp('^/new/' + ID + '$')))) return { name: 'form', copyId: m[1] };
     if ((m = hash.match(new RegExp('^/job/' + ID + '$')))) return { name: 'job', id: m[1] };
     if ((m = hash.match(new RegExp('^/job/' + ID + '/edit$')))) return { name: 'form', id: m[1] };
-    return { name: 'home' };
+    return { name: 'week' };
   }
 
   function menuFor(r) {
-    if (r.name === 'home') return '#/';
+    if (r.name === 'week') return '#/';
+    if (r.name === 'downtime') return '#/';
     if (r.name === 'trucks' || r.name === 'staff') return '#/' + r.name;
     return '#/jobs';
   }
@@ -187,38 +207,14 @@
       else if (r.name === 'jobs') await showJobs(profile);
       else if (r.name === 'job') await showJob(profile, r.id);
       else if (r.name === 'form') await showForm(profile, r);
-      else await showOfficeHome(profile);
+      else if (r.name === 'downtime') await showDowntime(profile, r);
+      else await showWeek(profile, r);
     } catch (e) {
       if (e.code === 'signed_out') showLogin(e.message);
       else officePage(profile, menuFor(r), el('section', { class: 'card' },
         el('p', { class: 'error' }, e.message || 'Something went wrong.'),
         el('button', { type: 'button', class: 'primary', onclick: showOfficeRoute }, 'Try again')));
     }
-  }
-
-  async function showOfficeHome(profile) {
-    const [trucks, jobs, waiting] = await Promise.all([
-      api.count('trucks'),
-      api.count('jobs'),
-      api.count('profiles', 'active=eq.false'),
-    ]);
-    const notice = waiting
-      ? el('a', { class: 'notice', href: '#/staff' },
-          waiting === 1 ? '1 person is waiting to be switched on' : waiting + ' people are waiting to be switched on')
-      : null;
-    officePage(
-      profile,
-      '#/',
-      el(
-        'section',
-        { class: 'card' },
-        el('h1', null, 'Office'),
-        notice,
-        el('a', { class: 'button primary', href: '#/new' }, 'New booking'),
-        el('p', null, 'The truck week view comes next.'),
-        el('ul', { class: 'stats' }, stat('Trucks', trucks), stat('Jobs', jobs))
-      )
-    );
   }
 
   // Shows "Saving…", then "Saved" or the reason it failed, under a card.
@@ -280,7 +276,7 @@
     const closed = jobs.filter((j) => !open.includes(j));
 
     function row(job) {
-      return el('a', { class: 'job-row', href: '#/job/' + job.id },
+      return el('a', { class: 'job-row', href: '#/job/' + job.id, onclick: setBack('#/jobs', 'Back to jobs') },
         el('span', { class: 'row' }, el('strong', null, job.client_name), el('span', { class: 'badge ' + (job.status === 'cancelled' ? 'off' : 'on') }, statusText(job))),
         el('span', null, whenText(job.bookings || [])),
         el('span', { class: 'muted small' }, (job.bookings || []).map((b) => (b.trucks && b.trucks.name) || '').join(', ')));
@@ -290,7 +286,7 @@
       profile,
       '#/jobs',
       el('h1', { class: 'page-title' }, 'Jobs'),
-      el('a', { class: 'button primary', href: '#/new' }, 'New booking'),
+      el('a', { class: 'button primary', href: '#/new', onclick: setBack('#/jobs', 'Back to jobs') }, 'New booking'),
       jobs.length ? null : el('p', { class: 'muted' }, 'No jobs yet.'),
       open.length ? el('h2', { class: 'list-title' }, 'Booked and in progress') : null,
       el('div', { class: 'stack' }, open.map(row)),
@@ -353,7 +349,7 @@
     officePage(
       profile,
       '#/jobs',
-      el('a', { class: 'button secondary', href: '#/jobs' }, 'Back to jobs'),
+      el('a', { class: 'button secondary', href: backTo.href }, backTo.label),
       el('section', { class: 'card' },
         el('h1', null, job.client_name),
         field('Status', statusText(job)),
@@ -573,8 +569,298 @@
         clashBox,
         error,
         saveButton,
-        el('a', { class: 'button secondary', href: editing ? '#/job/' + r.id : '#/jobs' }, 'Discard'))
+        el('a', { class: 'button secondary', href: editing ? '#/job/' + r.id : backTo.href }, 'Discard'))
     );
+    if (candidate()) recheck();
+  }
+
+  // ---------- Week view ----------
+
+  async function showWeek(profile, r) {
+    const today = S.today();
+    const thisMonday = S.mondayOf(today);
+    const upcoming = S.addDays(thisMonday, 7);
+    const monday = r.date ? S.mondayOf(r.date) : upcoming;
+    const sunday = S.addDays(monday, 6);
+    const lo = encodeURIComponent(S.toInstant(monday, '00:00').toISOString());
+    const hi = encodeURIComponent(S.toInstant(S.addDays(monday, 7), '00:00').toISOString());
+    const range = '&start_at=lt.' + hi + '&end_at=gt.' + lo;
+    const [trucks, bookings, downtime, staff, waiting] = await Promise.all([
+      api.list('trucks?select=id,name,active,sort_order&order=sort_order,name'),
+      api.list('bookings?select=id,job_id,truck_id,start_at,end_at,jobs(client_name,status),driver:profiles!bookings_driver_id_fkey(full_name,email)' + range),
+      api.list('truck_downtime?select=id,truck_id,reason,all_day,start_at,end_at' + range),
+      api.list('profiles?select=id,full_name,email,usual_truck_id&active=eq.true'),
+      api.count('profiles', 'active=eq.false'),
+    ]);
+    const busy = new Set([...bookings, ...downtime].map((x) => x.truck_id));
+    const shown = trucks.filter((t) => t.active || busy.has(t.id));
+    const week = S.buildWeek(monday, shown.map((t) => t.id), bookings, downtime);
+    const names = Object.fromEntries(trucks.map((t) => [t.id, t.name]));
+    const usual = (t) => {
+      const who = staff.filter((p) => p.usual_truck_id === t.id).map(personName);
+      return who.length ? 'Usually ' + who.join(', ') : 'No usual driver';
+    };
+    const goWeek = (date) => () => { location.hash = '#/week/' + date; };
+
+    function navButton(label, onclick, on, aria) {
+      return el('button', { type: 'button', class: 'nav-button' + (on ? ' on' : ''), onclick, 'aria-label': aria || false }, label);
+    }
+    const goDate = el('input', { type: 'date', 'aria-label': 'Go to date', value: monday });
+    goDate.addEventListener('change', () => { if (goDate.value) location.hash = '#/week/' + goDate.value; });
+
+    const clashText = week.clashes.length
+      ? 'Overlap to check: ' + week.clashes.map((c) => names[c.truckId] + ' on ' + S.showDay(c.day)).join(', ')
+      : null;
+
+    function chip(cell, c, truckId) {
+      const b = c.row;
+      return el('a', { class: 'chip' + (c.clash ? ' over' : ''), href: '#/job/' + b.job_id, onclick: setBack(location.hash || '#/', 'Back to week view') },
+        el('strong', null, c.start + ' to ' + c.end),
+        el('span', null, (b.jobs && b.jobs.client_name) || 'Job'),
+        el('span', { class: 'small' }, personName(b.driver) || 'No driver'));
+    }
+    function downChip(d) {
+      return el('a', { class: 'chip down', href: '#/downtime/' + d.row.id, onclick: setBack(location.hash || '#/', 'Back to week view') },
+        el('strong', null, 'Truck down'),
+        el('span', null, S.REASONS[d.row.reason] || d.row.reason),
+        el('span', { class: 'small' }, d.allDay ? 'All day' : d.start + ' to ' + d.end));
+    }
+
+    // Wide screens: trucks down the side, days across the top.
+    const wide = el('div', { class: 'week-wide' },
+      el('div', { class: 'week-scroll' },
+        el('div', { class: 'week-grid head' },
+          el('div', { class: 'cell head' }, 'Truck'),
+          week.days.map((d) => el('div', { class: 'cell head' + (d === today ? ' today' : '') }, S.dayName(d) + ' ' + S.showDate(d).slice(0, 5))),
+          shown.map((t) => [
+            el('div', { class: 'cell truck' }, el('strong', null, t.name), el('span', { class: 'small muted' }, usual(t))),
+            week.byTruck[t.id].map((cell) =>
+              el('div', { class: 'cell' + (cell.clash ? ' over' : '') + (cell.day === today ? ' today' : '') },
+                cell.free ? el('span', { class: 'small muted' }, 'Free') : null,
+                cell.clash ? el('span', { class: 'small clash-label' }, 'Overlap') : null,
+                cell.downs.map(downChip),
+                cell.chips.map((c) => chip(cell, c, t.id)))),
+          ]))));
+
+    // Phones: a small overview, then the details of the chosen day.
+    let selDay = week.days.includes(today) ? week.days.indexOf(today) : 0;
+    const mini = el('div', { class: 'mini' });
+    const detail = el('div', { class: 'stack' });
+    function paintNarrow() {
+      mini.replaceChildren(...flat(
+        el('div'),
+        week.days.map((d, i) => el('button', { type: 'button', class: 'mini-head' + (i === selDay ? ' on' : ''), 'aria-label': 'Show ' + S.showDay(d), onclick: () => { selDay = i; paintNarrow(); } },
+          el('span', null, S.dayName(d)), el('span', null, S.showDate(d).slice(0, 2)))),
+        shown.map((t) => [
+          el('div', { class: 'mini-name' }, t.name),
+          week.byTruck[t.id].map((cell, i) => {
+            const n = cell.chips.length;
+            const partOnly = cell.downs.length && cell.downs.every((d) => !d.allDay);
+            const [one, two] = cell.clash ? ['Over', 'lap'] : n ? [String(n), n > 1 ? 'jobs' : 'job']
+              : partOnly ? ['Part', 'down'] : cell.downs.length ? ['Down', ''] : ['Free', ''];
+            const kind = cell.clash ? 'over' : n ? 'busy' : cell.downs.length ? 'down' : 'free';
+            return el('button', { type: 'button', class: 'mini-cell ' + kind + (i === selDay ? ' on' : ''),
+              'aria-label': t.name + ' ' + S.showDay(week.days[i]) + ': ' + (one + ' ' + two).trim(), onclick: () => { selDay = i; paintNarrow(); } },
+              el('span', null, one), el('span', null, two));
+          }),
+        ])));
+      detail.replaceChildren(...flat(
+        el('h2', null, S.showDay(week.days[selDay])),
+        shown.map((t) => {
+          const cell = week.byTruck[t.id][selDay];
+          return el('section', { class: 'card tight' },
+            el('div', { class: 'row' }, el('strong', null, t.name), el('span', { class: 'small muted' }, usual(t))),
+            cell.free ? el('span', { class: 'muted' }, 'Free') : null,
+            cell.clash ? el('strong', { class: 'clash-label' }, 'Overlap') : null,
+            cell.downs.map(downChip),
+            cell.chips.map((c) => chip(cell, c, t.id)));
+        })));
+    }
+    paintNarrow();
+
+    widePage(
+      profile,
+      '#/',
+      waiting ? el('a', { class: 'notice', href: '#/staff' },
+        waiting === 1 ? '1 person is waiting to be switched on' : waiting + ' people are waiting to be switched on') : null,
+      el('h1', { class: 'page-title' }, 'Truck week view'),
+      el('p', { class: 'muted' }, 'Week of ' + S.showDate(monday) + ' to ' + S.showDate(sunday)),
+      el('div', { class: 'week-tools' },
+        navButton('‹ Previous week', goWeek(S.addDays(monday, -7)), false, 'Show the previous week'),
+        navButton('This week', () => { location.hash = '#/week/' + thisMonday; }, monday === thisMonday),
+        navButton('Upcoming week', () => { location.hash = '#/'; }, monday === upcoming),
+        navButton('Next week ›', goWeek(S.addDays(monday, 7)), false, 'Show the next week'),
+        el('label', { class: 'go-date' }, 'Go to date', goDate)),
+      el('div', { class: 'week-actions' },
+        el('a', { class: 'button primary', href: '#/new', onclick: setBack(location.hash || '#/', 'Back to week view') }, 'New booking'),
+        el('a', { class: 'button down', href: '#/downtime/new', onclick: setBack(location.hash || '#/', 'Back to week view') }, 'Add truck downtime')),
+      clashText ? el('div', { class: 'clash' }, clashText) : null,
+      wide,
+      el('div', { class: 'week-narrow' }, mini, detail)
+    );
+  }
+
+  // ---------- Truck downtime ----------
+
+  async function showDowntime(profile, r) {
+    const editing = !!r.id;
+    const [trucks, rows] = await Promise.all([
+      api.list('trucks?select=id,name,active,sort_order&order=sort_order,name'),
+      editing ? api.list('truck_downtime?id=eq.' + encodeURIComponent(r.id) + '&select=*') : Promise.resolve([]),
+    ]);
+    const row = rows[0];
+    if (editing && !row) {
+      officePage(profile, '#/', el('section', { class: 'card' },
+        el('h1', null, 'Downtime not found'), el('a', { class: 'button secondary', href: '#/' }, 'Back to week view')));
+      return;
+    }
+    const dt = { truck: (trucks.find((t) => t.active) || trucks[0] || {}).id, reason: 'maintenance', first: '', last: '', allDay: true, start: '', end: '', note: '' };
+    if (row) {
+      const x = S.fromRow(row);
+      Object.assign(dt, { truck: row.truck_id, reason: row.reason, first: x.firstDay, last: x.lastDay, allDay: row.all_day, start: row.all_day ? '' : x.start, end: row.all_day ? '' : x.end, note: row.notes || '' });
+    }
+    const names = Object.fromEntries(trucks.map((t) => [t.id, t.name]));
+
+    const truck = el('select', { 'aria-label': 'Truck' });
+    trucks.filter((t) => t.active || t.id === dt.truck).forEach((t) => truck.append(el('option', { value: t.id }, t.name + (t.active ? '' : ' (not in use)'))));
+    truck.value = dt.truck;
+    const reason = el('select', { 'aria-label': 'Reason' });
+    Object.entries(S.REASONS).forEach(([v, label]) => reason.append(el('option', { value: v }, label)));
+    reason.value = dt.reason;
+    const first = el('input', { type: 'date', 'aria-label': 'First day' });
+    const last = el('input', { type: 'date', 'aria-label': 'Last day' });
+    first.value = dt.first; last.value = dt.last;
+    const start = el('input', { type: 'time', 'aria-label': 'From' });
+    const end = el('input', { type: 'time', 'aria-label': 'Until' });
+    start.value = dt.start; end.value = dt.end;
+    const note = el('input', { type: 'text', 'aria-label': 'Note', maxlength: '200' });
+    note.value = dt.note;
+    const allDay = el('button', { type: 'button', class: 'pick' });
+    const times = el('div', { class: 'stack tight' }, el('label', null, 'From'), start, el('label', null, 'Until'), end);
+    function paintAllDay() {
+      allDay.textContent = dt.allDay ? 'All day (tap to set times)' : 'Set times (tap for all day)';
+      allDay.setAttribute('aria-pressed', dt.allDay ? 'true' : 'false');
+      allDay.className = 'pick' + (dt.allDay ? ' on' : '');
+      times.hidden = dt.allDay;
+    }
+
+    const clashBox = el('div', { class: 'clash', hidden: true, role: 'status' });
+    const error = el('p', { class: 'error', role: 'alert' });
+    const saveButton = el('button', { type: 'button', class: 'primary' }, 'Save downtime');
+    let seen = ''; let ticket = 0; let timer = null;
+
+    function candidate() {
+      if (!dt.truck || !dt.first || !dt.last || dt.last < dt.first) return null;
+      if (!dt.allDay && (!dt.start || !dt.end || dt.end <= dt.start)) return null;
+      return { firstDay: dt.first, lastDay: dt.last, start: dt.start, end: dt.end, allDay: dt.allDay };
+    }
+    async function check() {
+      const c = candidate();
+      if (!c) return [];
+      const lo = encodeURIComponent(S.toInstant(dt.first, '00:00').toISOString());
+      const hi = encodeURIComponent(S.toInstant(S.addDays(dt.last, 1), '00:00').toISOString());
+      const range = '&truck_id=eq.' + dt.truck + '&start_at=lt.' + hi + '&end_at=gt.' + lo;
+      const [bookings, downtime] = await Promise.all([
+        api.list('bookings?select=id,job_id,truck_id,start_at,end_at,jobs(client_name,status)' + range),
+        api.list('truck_downtime?select=id,truck_id,reason,all_day,start_at,end_at' + range),
+      ]);
+      return S.inTheWayOfDowntime(c, dt.truck, bookings, downtime, editing ? r.id : null);
+    }
+    function paintClashes(found) {
+      clashBox.hidden = !found.length;
+      clashBox.replaceChildren(...(found.length ? [el('strong', null, 'Overlap: '), found.join(' '), ' Move the booking, or save anyway.'] : []));
+      saveButton.textContent = found.length && found.join('|') === seen ? 'Override and save downtime' : 'Save downtime';
+    }
+    function recheck() {
+      error.textContent = '';
+      clearTimeout(timer);
+      const mine = ++ticket;
+      timer = setTimeout(async () => {
+        try {
+          const found = await check();
+          if (mine === ticket) paintClashes(found);
+        } catch (e) {
+          if (mine === ticket && e.code === 'signed_out') showLogin(e.message);
+        }
+      }, 300);
+    }
+
+    truck.addEventListener('change', () => { dt.truck = truck.value; recheck(); });
+    reason.addEventListener('change', () => { dt.reason = reason.value; });
+    first.addEventListener('change', () => {
+      dt.first = first.value;
+      if (dt.first && (!dt.last || dt.last < dt.first)) { dt.last = dt.first; last.value = dt.last; }
+      recheck();
+    });
+    last.addEventListener('change', () => { dt.last = last.value; recheck(); });
+    start.addEventListener('change', () => { dt.start = start.value; recheck(); });
+    end.addEventListener('change', () => { dt.end = end.value; recheck(); });
+    note.addEventListener('input', () => { dt.note = note.value; });
+    allDay.addEventListener('click', () => { dt.allDay = !dt.allDay; paintAllDay(); recheck(); });
+    paintAllDay();
+
+    saveButton.addEventListener('click', async () => {
+      error.textContent = '';
+      if (!dt.first || !dt.last) { error.textContent = 'Choose the first and last day.'; return; }
+      if (dt.last < dt.first) { error.textContent = 'The last day cannot be before the first day.'; return; }
+      if (!dt.allDay && (!dt.start || !dt.end)) { error.textContent = 'Choose the From and Until times, or use all day.'; return; }
+      if (!dt.allDay && dt.end <= dt.start) { error.textContent = 'The Until time must be after the From time.'; return; }
+      saveButton.disabled = true;
+      try {
+        ticket += 1;
+        clearTimeout(timer);
+        const found = await check();
+        paintClashes(found);
+        const key = found.join('|');
+        if (found.length && key !== seen) {
+          seen = key;
+          saveButton.textContent = 'Override and save downtime';
+          clashBox.scrollIntoView({ block: 'center' });
+          saveButton.disabled = false;
+          return;
+        }
+        const body = {
+          truck_id: dt.truck, reason: dt.reason, all_day: dt.allDay, notes: dt.note.trim() || null,
+          start_at: S.toInstant(dt.first, dt.allDay ? '00:00' : dt.start).toISOString(),
+          end_at: (dt.allDay ? S.toInstant(S.addDays(dt.last, 1), '00:00') : S.toInstant(dt.last, dt.end)).toISOString(),
+        };
+        if (editing) await api.update('truck_downtime', r.id, body);
+        else await api.insert('truck_downtime', body);
+        location.hash = '#/week/' + dt.first;
+      } catch (e) {
+        if (e.code === 'signed_out') { showLogin(e.message); return; }
+        error.textContent = e.message || 'Could not save. Try again.';
+        saveButton.disabled = false;
+      }
+    });
+
+    const removeButton = editing
+      ? el('button', { type: 'button', class: 'secondary danger-outline', onclick: async () => {
+          if (!window.confirm('Remove this downtime? ' + names[dt.truck] + ' will show as free on those days.')) return;
+          try {
+            await api.remove('truck_downtime', r.id);
+            location.hash = '#/week/' + dt.first;
+          } catch (e) {
+            if (e.code === 'signed_out') showLogin(e.message);
+            else error.textContent = e.message || 'Could not remove. Try again.';
+          }
+        } }, 'Remove downtime')
+      : null;
+
+    officePage(
+      profile,
+      '#/',
+      el('h1', { class: 'page-title' }, editing ? 'Edit truck downtime' : 'Add truck downtime'),
+      el('section', { class: 'card' },
+        el('label', null, 'Truck'), truck,
+        el('label', null, 'Reason'), reason,
+        el('label', null, 'First day'), first,
+        el('label', null, 'Last day'), last,
+        allDay, times,
+        el('label', null, 'Note (optional)'), note,
+        clashBox, error, saveButton,
+        el('a', { class: 'button secondary', href: backTo.href }, 'Discard'),
+        removeButton));
     if (candidate()) recheck();
   }
 
