@@ -1032,6 +1032,9 @@
   const store = HydrexSheets.createSheetStore({
     storage: window.localStorage, api, newId: () => crypto.randomUUID(),
   });
+  const photos = HydrexPhotos.createPhotoStore({
+    db: HydrexPhotos.indexedDbQueue(), api, sheets: store, newId: () => crypto.randomUUID(),
+  });
   let field = null;
 
   // Draws a field screen with the bottom tabs. mode is 'field' (a driver) or 'office' (Will, driving).
@@ -1051,7 +1054,7 @@
 
   async function showFieldRoute(profile, mode) {
     if (!field) {
-      field = HydrexField.create({ api, store, el, flat, S: HydrexSchedule, personName, showLogin });
+      field = HydrexField.create({ api, store, photos, compress: HydrexPhotos.compressImage, el, flat, S: HydrexSchedule, personName, showLogin });
       field.start();
     }
     const hash = location.hash.replace(/^#/, '') || '/';

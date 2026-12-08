@@ -243,6 +243,52 @@
       return rows[0];
     }
 
+    // ----- photo files (private storage bucket) -----
+
+    async function storageCall(path, init) {
+      const go = async () => {
+        const t = await token();
+        return send('/storage/v1/' + path, {
+          ...init,
+          headers: { apikey: key, Authorization: 'Bearer ' + t, ...((init && init.headers) || {}) },
+        });
+      };
+      let res = await go();
+      if (res.status === 401) {
+        await refresh();
+        res = await go();
+      }
+      return res;
+    }
+
+    // Saves a file. A file that is already there (an earlier try got through) counts as saved.
+    async function uploadFile(bucket, path, blob) {
+      const res = await storageCall('object/' + bucket + '/' + path, {
+        method: 'POST',
+        headers: { 'Content-Type': blob.type || 'image/jpeg', 'Cache-Control': 'max-age=3600' },
+        body: blob,
+      });
+      if (res.ok) return;
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 409 || String(body.statusCode) === '409') return;
+      if (res.status === 413 || String(body.statusCode) === '413') throw new AppError('denied', 'That photo is too big to upload.');
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        throw new AppError('denied', 'This photo could not be added to the job sheet.');
+      }
+      throw failure(res);
+    }
+
+    async function downloadFile(bucket, path) {
+      const res = await storageCall('object/authenticated/' + bucket + '/' + path, { method: 'GET' });
+      if (!res.ok) throw failure(res);
+      return res.blob();
+    }
+
+    async function removeFile(bucket, path) {
+      const res = await storageCall('object/' + bucket + '/' + path, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw failure(res);
+    }
+
     async function signOut() {
       const t = session && session.access_token;
       write(null);
@@ -267,6 +313,9 @@
       insert,
       upsert,
       updateWhere,
+      uploadFile,
+      downloadFile,
+      removeFile,
       rpc,
       remove,
       hasSession: () => !!session,

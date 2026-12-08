@@ -3,12 +3,13 @@
 // The office user who also drives (Will) sees the same screens under "My jobs".
 (function (root) {
   function create(deps) {
-    const { api, store, el, flat, S, personName, showLogin } = deps;
+    const { api, store, photos, compress, el, flat, S, personName, showLogin } = deps;
 
     const WAITING = 'Saved on this phone. It will upload when signal returns. Keep the app handy.';
     const SENT = 'Job sheet sent to the office.';
     let syncTimer = null;
     let lastOffline = false;
+    let photosChanged = null; // redraws the photo box on screen after a photo uploads
     let repaint = null; // redraws the screen being shown, unless the person is typing in a form
 
     // ----- sending job sheets -----
@@ -16,13 +17,19 @@
     function paintBanner() {
       const banner = document.getElementById('sync-banner');
       if (!banner) return;
-      const waiting = store.pending();
+      const sheetsWaiting = store.pending();
+      const photosWaiting = photos.pending();
+      const waiting = sheetsWaiting + photosWaiting;
+      const what = [
+        sheetsWaiting ? sheetsWaiting + (sheetsWaiting === 1 ? ' job sheet' : ' job sheets') : '',
+        photosWaiting ? photosWaiting + (photosWaiting === 1 ? ' photo' : ' photos') : '',
+      ].filter(Boolean).join(' and ');
       const noSignal = lastOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
       if (noSignal) {
-        banner.textContent = 'No signal. Your work is saved on this phone.' + (waiting ? ' ' + waiting + ' waiting to upload.' : '');
+        banner.textContent = 'No signal. Your work is saved on this phone.' + (waiting ? ' ' + what + ' waiting to upload.' : '');
         banner.hidden = false;
       } else if (waiting) {
-        banner.textContent = waiting + ' waiting to upload.';
+        banner.textContent = what + ' waiting to upload.';
         banner.hidden = false;
       } else {
         banner.hidden = true;
@@ -30,17 +37,22 @@
     }
 
     async function syncNow() {
-      const before = store.pending();
+      const before = store.pending() + photos.pending();
       try {
         const result = await store.sync();
         lastOffline = result.offline;
+        if (!result.offline) {
+          const sent = await photos.sync();
+          lastOffline = sent.offline;
+          if (sent.changed && photosChanged) photosChanged();
+        }
       } catch (e) {
         if (e.code === 'signed_out') showLogin(e.message);
         return;
       }
       paintBanner();
-      if (store.pending() < before && repaint) repaint();
-      if (store.pending() && !syncTimer) syncTimer = setTimeout(() => { syncTimer = null; syncNow(); }, 30000);
+      if (store.pending() + photos.pending() < before && repaint) repaint();
+      if ((store.pending() || photos.pending()) && !syncTimer) syncTimer = setTimeout(() => { syncTimer = null; syncNow(); }, 30000);
     }
 
     function later() {
@@ -101,6 +113,83 @@
       return el('a', { class: 'job-card', href },
         badge ? el('span', { class: 'badge-tag ' + (badge === 'NEW' || badge === 'TODAY' ? 'hot' : '') }, badge) : null,
         lines.map((t, i) => el('span', { class: i === 0 ? 'job-client' : 'muted' }, t)));
+    }
+
+    // The photos on a job sheet: Add photo, and a tile for each photo. Photos not yet uploaded say so.
+    // removable is true only while the sheet is still a draft.
+    function photoBox(first, removable, ensure) {
+      let rec = first;
+      const grid = el('div', { class: 'photo-grid' });
+      const note = el('p', { class: 'status', role: 'status' });
+      const input = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'aria-label': 'Choose photos' });
+      const add = el('button', { type: 'button', class: 'secondary', onclick: () => input.click() }, 'Add photo');
+      let urls = [];
+      let latest = 0;
+
+      async function paint() {
+        const run = ++latest; // an older redraw that finishes late must not overwrite a newer one
+        const queued = rec ? photos.queuedFor(rec.id) : [];
+        let sent = [];
+        if (rec && store.onServerById(rec.id)) {
+          try { sent = await photos.sentFor(rec.id); } catch (e) { sent = []; }
+        }
+        if (run !== latest) return;
+        urls.forEach((u) => URL.revokeObjectURL(u));
+        urls = [];
+        const tiles = [];
+        sent.forEach((p) => {
+          const tile = el('button', { type: 'button', class: 'thumb', 'aria-label': removable ? 'Photo, tap to remove' : 'Photo' });
+          tile.append(el('span', { class: 'thumb-wait' }, 'Photo sent'));
+          api.downloadFile('job-photos', p.storage_path).then((blob) => {
+            const url = URL.createObjectURL(blob); urls.push(url);
+            tile.replaceChildren(el('img', { src: url, alt: 'Job photo' }));
+          }).catch(() => { /* the tile keeps saying Photo sent */ });
+          if (removable) tile.addEventListener('click', async () => {
+            if (!confirm('Remove this photo?')) return;
+            try { await photos.removeSent(p); } catch (e) { note.className = 'status error'; note.textContent = e.message; }
+            paint();
+          });
+          tiles.push(tile);
+        });
+        queued.forEach((p) => {
+          const url = URL.createObjectURL(p.blob); urls.push(url);
+          const tile = el('button', { type: 'button', class: 'thumb', 'aria-label': removable ? 'Photo waiting to upload, tap to remove' : 'Photo waiting to upload' },
+            el('img', { src: url, alt: 'Photo waiting to upload' }),
+            el('span', { class: 'thumb-tag' }, p.error ? 'Not sent' : 'Waiting to upload'));
+          if (removable) tile.addEventListener('click', async () => {
+            if (!confirm('Remove this photo?')) return;
+            await photos.removeQueued(p.id);
+            paint(); paintBanner();
+          });
+          tiles.push(tile);
+        });
+        grid.replaceChildren(...tiles);
+        if (!tiles.length) grid.replaceChildren(el('p', { class: 'muted small' }, 'No photos yet.'));
+        photosChanged = paint;
+      }
+
+      input.addEventListener('change', async () => {
+        const files = [...input.files];
+        input.value = '';
+        note.className = 'status'; note.textContent = '';
+        for (let i = 0; i < files.length; i++) {
+          note.textContent = 'Preparing photo ' + (i + 1) + ' of ' + files.length + '…';
+          try {
+            rec = rec || ensure();
+            await photos.add(rec.id, await compress(files[i]));
+          } catch (e) {
+            note.className = 'status error'; note.textContent = e.message || 'That photo could not be added.';
+            paint();
+            return;
+          }
+          paint(); paintBanner();
+        }
+        note.textContent = 'Photo saved on this phone.';
+        later();
+      });
+
+      paint();
+      return el('div', { class: 'photos' }, el('strong', null, 'Photos'), grid, add, input, note);
     }
 
     // ----- screens -----
@@ -210,6 +299,7 @@
             el('p', null, el('strong', null, 'Left: '), rec.left),
             el('p', null, el('strong', null, 'Work: '), rec.scope),
             rec.delays ? el('p', null, el('strong', null, 'Delays or issues: '), rec.delays) : null),
+          photoBox(rec, false, null),
           el('p', { class: 'muted' }, 'Need a change? Contact the office.'));
         return;
       }
@@ -255,7 +345,7 @@
           } }, 'Done as booked: copy the scope'),
           el('label', null, 'Delays or issues (optional)'),
           delays,
-          el('p', { class: 'muted small' }, 'Photos are added in the next update.'),
+          photoBox(rec, true, () => store.put(id, date, {})),
           error, submit, saved,
           el('p', { class: 'muted small' }, 'Drafts save as you type. Once submitted, only the office can edit.')));
     }
@@ -266,6 +356,7 @@
     async function show(ctx, sub) {
       const data = await loadMine(ctx.profile);
       repaint = () => show(ctx, sub);
+      photosChanged = null;
       let m;
       if (sub === 'past') await showPast(ctx, data);
       else if (sub === 'alerts') await showAlerts(ctx, data);

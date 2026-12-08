@@ -94,6 +94,9 @@
       return rec.arrived || rec.left || rec.scope ? 'draft' : 'fill';
     }
 
+    // True once the sheet with this id exists on the server, so photos can be attached to it.
+    const onServerById = (id) => Object.values(data).some((r) => r.id === id && r.onServer);
+
     const pending = () => Object.values(data).filter((r) => r.dirty && !r.error).length;
 
     function row(rec) {
@@ -130,7 +133,7 @@
       return running;
     }
 
-    return { get, put, submit, adopt, stateOf, pending, sync };
+    return { get, put, submit, adopt, stateOf, pending, onServerById, sync };
   }
 
   const out = { createSheetStore };
