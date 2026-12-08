@@ -148,7 +148,7 @@
   let current = null; // the signed-in office person, so the menu works without reloading
 
   function menu(active) {
-    const links = [['#/', 'Week'], ['#/jobs', 'Jobs'], ['#/sheets', 'Job sheets'], ['#/trucks', 'Trucks'], ['#/staff', 'Staff']];
+    const links = [['#/', 'Week'], ['#/jobs', 'Jobs'], ['#/sheets', 'Job sheets'], ['#/invoice', 'Ready to invoice'], ['#/history', 'Job history'], ['#/trucks', 'Trucks'], ['#/staff', 'Staff']];
     if (current && current.drives) links.push(['#/my', 'My jobs']);
     return el(
       'nav',
@@ -181,6 +181,8 @@
     let m;
     if (hash === '/my' || hash.startsWith('/my/')) return { name: 'my' };
     if (hash === '/sheets') return { name: 'sheets' };
+    if (hash === '/invoice' || hash === '/invoice/invoiced') return { name: 'invoice', tab: hash === '/invoice' ? 'waiting' : 'invoiced' };
+    if (hash === '/history') return { name: 'history' };
     if ((m = hash.match(new RegExp('^/sheet/' + ID + '$')))) return { name: 'sheet', id: m[1] };
     if (['/jobs', '/trucks', '/staff'].includes(hash)) return { name: hash.slice(1) };
     if (hash === '/new') return { name: 'form' };
@@ -198,6 +200,8 @@
     if (r.name === 'downtime') return '#/';
     if (r.name === 'my') return '#/my';
     if (r.name === 'sheets' || r.name === 'sheet') return '#/sheets';
+    if (r.name === 'invoice') return '#/invoice';
+    if (r.name === 'history') return '#/history';
     if (r.name === 'trucks' || r.name === 'staff') return '#/' + r.name;
     return '#/jobs';
   }
@@ -209,7 +213,9 @@
     if (r.name === 'my') { await showFieldRoute(profile, 'office'); return; }
     officePage(profile, menuFor(r), el('p', { class: 'muted' }, 'Loading…'));
     try {
-      if (r.name === 'sheets') await OS.showList(profile);
+      if (r.name === 'invoice') await OB.showInvoice(profile, r.tab);
+      else if (r.name === 'history') await OB.showHistory(profile);
+      else if (r.name === 'sheets') await OS.showList(profile);
       else if (r.name === 'sheet') await OS.showSheet(profile, r.id);
       else if (r.name === 'trucks') await showTrucks(profile);
       else if (r.name === 'staff') await showStaff(profile);
@@ -278,11 +284,10 @@
 
   async function showJobs(profile) {
     const jobs = await api.list(
-      'jobs?select=id,client_name,site_address,status,cancellation_charge,created_at,bookings(id,start_at,end_at,trucks(name))&order=created_at.desc&limit=200'
+      'jobs?select=id,client_name,site_address,status,cancellation_charge,created_at,bookings(id,start_at,end_at,trucks(name))&status=in.(booked,in_progress)&order=created_at.desc&limit=200'
     );
     const open = jobs.filter((j) => j.status === 'booked' || j.status === 'in_progress')
       .sort((a, b) => firstStart(a).localeCompare(firstStart(b)));
-    const closed = jobs.filter((j) => !open.includes(j));
 
     function row(job) {
       return el('a', { class: 'job-row', href: '#/job/' + job.id, onclick: setBack('#/jobs', 'Back to jobs') },
@@ -296,11 +301,10 @@
       '#/jobs',
       el('h1', { class: 'page-title' }, 'Jobs'),
       el('a', { class: 'button primary', href: '#/new', onclick: setBack('#/jobs', 'Back to jobs') }, 'New booking'),
-      jobs.length ? null : el('p', { class: 'muted' }, 'No jobs yet.'),
+      open.length ? null : el('p', { class: 'muted' }, 'No booked or in-progress jobs.'),
       open.length ? el('h2', { class: 'list-title' }, 'Booked and in progress') : null,
       el('div', { class: 'stack' }, open.map(row)),
-      closed.length ? el('h2', { class: 'list-title' }, 'Completed and cancelled') : null,
-      el('div', { class: 'stack' }, closed.map(row))
+      el('a', { class: 'button secondary', href: '#/history' }, 'Completed and cancelled jobs: Job history')
     );
   }
 
@@ -312,6 +316,7 @@
     return rows[0] || null;
   }
 
+  const OB = HydrexOfficeBilling.create({ api, el, S, officePage, statusLine, personName, whenText, statusText, setBack });
   const OS = HydrexOfficeSheets.create({ api, el, S, officePage, statusLine, personName });
 
   async function showJob(profile, id) {

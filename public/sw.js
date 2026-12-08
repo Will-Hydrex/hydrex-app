@@ -3,7 +3,7 @@
 // whenever there is signal, so a new version arrives by itself. Data from Supabase is never
 // stored here: the jobs shown with no signal come from the app's own saved copy.
 const CACHE = 'hydrex-app-v1';
-const FILES = ['./', 'style.css', 'api.js', 'schedule.js', 'sheets.js', 'photos.js', 'field.js', 'office-sheets.js', 'app.js',
+const FILES = ['./', 'style.css', 'api.js', 'schedule.js', 'sheets.js', 'photos.js', 'field.js', 'office-sheets.js', 'office-billing.js', 'app.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const SLOW = 3000; // on weak signal, use the saved copy after 3 seconds
 
