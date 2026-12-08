@@ -334,3 +334,4 @@ button.now { min-width: 80px; }
   background: rgba(33, 37, 41, 0.78); color: #fff; font-size: 13px; font-weight: 700;
 }
 .thumb-wait { position: static; background: none; color: var(--muted); display: flex; height: 100%; align-items: center; justify-content: center; }
+.sync-banner.soft { margin-bottom: 12px; border-radius: 10px; background: #e3f1fb; color: #1b2458; }

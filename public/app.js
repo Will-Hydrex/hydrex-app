@@ -1054,7 +1054,7 @@
 
   async function showFieldRoute(profile, mode) {
     if (!field) {
-      field = HydrexField.create({ api, store, photos, compress: HydrexPhotos.compressImage, el, flat, S: HydrexSchedule, personName, showLogin });
+      field = HydrexField.create({ api, store, photos, storage: window.localStorage, compress: HydrexPhotos.compressImage, el, flat, S: HydrexSchedule, personName, showLogin });
       field.start();
     }
     const hash = location.hash.replace(/^#/, '') || '/';
@@ -1072,28 +1072,61 @@
     }
   }
 
+  // The signed-in person is remembered on the phone so the app can open with no signal.
+  const PROFILE_KEY = 'hydrex.profile';
+  const noSignal = (e) => e && (e.code === 'offline' || e.code === 'server');
+
+  async function loadProfile() {
+    try {
+      const profile = await api.getProfile();
+      if (profile) {
+        try { window.localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch (e) { /* fine */ }
+      }
+      return { profile, saved: false };
+    } catch (e) {
+      if (!noSignal(e)) throw e;
+      let saved = null;
+      try { saved = JSON.parse(window.localStorage.getItem(PROFILE_KEY) || 'null'); } catch (x) { saved = null; }
+      // Only a copy for the same login counts, and only for people who work from My jobs.
+      if (saved && saved.active && saved.email === api.email() && (saved.role === 'driver' || (saved.role === 'office' && saved.drives))) {
+        return { profile: saved, saved: true };
+      }
+      throw e;
+    }
+  }
+
   async function signOut() {
+    const waiting = store.pending() + photos.pending();
+    if (waiting && !window.confirm('Some job sheets or photos have not uploaded yet. If you sign out now they stay on this phone and upload after you sign in again with signal. Sign out anyway?')) return;
     await api.signOut();
+    ['hydrex.profile'].concat(Object.keys(window.localStorage).filter((k) => /^hydrex\.(mine|alerts)\./.test(k)))
+      .forEach((k) => { try { window.localStorage.removeItem(k); } catch (e) { /* fine */ } });
     current = null;
     fieldProfile = null;
     showLogin('');
   }
 
   async function start() {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     if (!api.hasSession()) {
       showLogin('');
       return;
     }
     showLoading();
     try {
-      const profile = await api.getProfile();
+      const { profile, saved } = await loadProfile();
       if (!profile) {
         showProblem('Your login has no profile yet. Ask the office to check it.');
       } else if (!profile.active) {
         showWaiting(profile);
       } else if (profile.role === 'office') {
         current = profile;
-        profile.drives = (await api.count('bookings', 'driver_id=eq.' + profile.id)) > 0;
+        if (saved) {
+          if (!location.hash.startsWith('#/my')) history.replaceState(null, '', '#/my/');
+        } else {
+          profile.drives = (await api.count('bookings', 'driver_id=eq.' + profile.id)) > 0;
+          try { window.localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch (e) { /* fine */ }
+        }
         await showOfficeRoute();
       } else {
         fieldProfile = profile;

@@ -3,12 +3,14 @@
 // The office user who also drives (Will) sees the same screens under "My jobs".
 (function (root) {
   function create(deps) {
-    const { api, store, photos, compress, el, flat, S, personName, showLogin } = deps;
+    const { api, store, photos, compress, storage, el, flat, S, personName, showLogin } = deps;
 
     const WAITING = 'Saved on this phone. It will upload when signal returns. Keep the app handy.';
     const SENT = 'Job sheet sent to the office.';
     let syncTimer = null;
     let lastOffline = false;
+    let showingStale = false; // the screen is drawn from the saved copy because there was no signal
+    let refreshStale = null; // redraws the screen from fresh data once signal returns
     let photosChanged = null; // redraws the photo box on screen after a photo uploads
     let repaint = null; // redraws the screen being shown, unless the person is typing in a form
 
@@ -61,8 +63,14 @@
     }
 
     function start() {
-      window.addEventListener('online', () => { lastOffline = false; syncNow(); });
+      const back = async () => {
+        lastOffline = false;
+        await syncNow();
+        if (showingStale && refreshStale) refreshStale().catch(() => {});
+      };
+      window.addEventListener('online', back);
       window.addEventListener('offline', () => { lastOffline = true; paintBanner(); });
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') back(); });
       syncNow();
     }
 
@@ -96,17 +104,34 @@
 
     const isPast = (b) => (b.jobs && b.jobs.status === 'cancelled') || ['completed', 'queued'].includes(progress(b));
 
+    // The last jobs and alerts seen, kept on the phone so the app still shows them with no signal.
+    const cacheKey = (name, profile) => 'hydrex.' + name + '.' + profile.id;
+    function readCache(name, profile) {
+      try { return JSON.parse(storage.getItem(cacheKey(name, profile)) || 'null'); } catch (e) { return null; }
+    }
+    function writeCache(name, profile, value) {
+      try { storage.setItem(cacheKey(name, profile), JSON.stringify({ ...value, savedAt: new Date().toISOString() })); } catch (e) { /* too big or blocked: fine */ }
+    }
+    const noSignal = (e) => e && (e.code === 'offline' || e.code === 'server');
+
     async function loadMine(profile) {
-      const [bookings, unread] = await Promise.all([
-        api.list('bookings?select=id,job_id,truck_id,driver_id,start_at,end_at,trucks(name),jobs(client_name,site_address,site_contact,site_contact_phone,scope,purchase_order,status)&driver_id=eq.' + profile.id + '&order=start_at'),
-        api.list('notifications?select=id,booking_id&read_at=is.null'),
-      ]);
-      if (bookings.length) {
-        const ids = bookings.map((b) => b.id).join(',');
-        const sheets = await api.list('job_sheets?select=id,booking_id,sheet_date,status,scope_completed,time_arrived,time_left&booking_id=in.(' + ids + ')');
-        sheets.forEach((x) => store.adopt(x.booking_id, x.sheet_date, x));
+      try {
+        const [bookings, unread] = await Promise.all([
+          api.list('bookings?select=id,job_id,truck_id,driver_id,start_at,end_at,trucks(name),jobs(client_name,site_address,site_contact,site_contact_phone,scope,purchase_order,status)&driver_id=eq.' + profile.id + '&order=start_at'),
+          api.list('notifications?select=id,booking_id&read_at=is.null'),
+        ]);
+        if (bookings.length) {
+          const ids = bookings.map((b) => b.id).join(',');
+          const sheets = await api.list('job_sheets?select=id,booking_id,sheet_date,status,scope_completed,time_arrived,time_left&booking_id=in.(' + ids + ')');
+          sheets.forEach((x) => store.adopt(x.booking_id, x.sheet_date, x));
+        }
+        writeCache('mine', profile, { bookings, unread });
+        return { bookings, unread, stale: false };
+      } catch (e) {
+        const saved = noSignal(e) && readCache('mine', profile);
+        if (!saved) throw e;
+        return { bookings: saved.bookings, unread: saved.unread, stale: true, savedAt: saved.savedAt };
       }
-      return { bookings, unread };
     }
 
     function card(href, badge, lines) {
@@ -192,6 +217,11 @@
       return el('div', { class: 'photos' }, el('strong', null, 'Photos'), grid, add, input, note);
     }
 
+    function staleNote(d) {
+      const when = d.savedAt ? ' (updated ' + S.showDate(S.dateOf(d.savedAt)) + ' ' + S.timeOf(d.savedAt) + ')' : '';
+      return el('p', { class: 'sync-banner soft', role: 'status' }, 'Showing the jobs last saved on this phone' + when + '.');
+    }
+
     // ----- screens -----
 
     async function showJobs(ctx, data) {
@@ -228,7 +258,23 @@
     }
 
     async function showAlerts(ctx, data) {
-      const list = await api.list('notifications?select=id,booking_id,message,read_at,created_at&order=created_at.desc&limit=50');
+      let list;
+      try {
+        list = await api.list('notifications?select=id,booking_id,message,read_at,created_at&order=created_at.desc&limit=50');
+        writeCache('alerts', ctx.profile, { list });
+      } catch (e) {
+        const saved = noSignal(e) && readCache('alerts', ctx.profile);
+        if (!saved) {
+          if (!noSignal(e)) throw e;
+          ctx.shell('alerts', data,
+            el('a', { class: 'button secondary', href: ctx.base }, 'Back to My jobs'),
+            el('h1', { class: 'page-title' }, 'Alerts'),
+            el('p', { class: 'card' }, 'No signal. Alerts will show when signal returns.'));
+          return;
+        }
+        list = saved.list;
+        data = { ...data, stale: true, savedAt: saved.savedAt };
+      }
       const known = new Set(data.bookings.map((b) => b.id));
       ctx.shell('alerts', { ...data, unread: [] },
         el('a', { class: 'button secondary', href: ctx.base }, 'Back to My jobs'),
@@ -305,6 +351,7 @@
       }
 
       repaint = null;
+      refreshStale = null;
       const saved = el('p', { class: 'status', role: 'status' }, rec ? 'Draft saved on this phone.' : '');
       const error = el('p', { class: 'error', role: 'alert' });
       const mark = () => { saved.className = 'status'; saved.textContent = 'Saved on this phone.'; later(); paintBanner(); };
@@ -353,9 +400,13 @@
     // ----- entry point -----
 
     // sub is the part of the address after the base: '' (My jobs), 'past', 'alerts', 'b/<id>' or 'b/<id>/<date>'.
-    async function show(ctx, sub) {
-      const data = await loadMine(ctx.profile);
-      repaint = () => show(ctx, sub);
+    async function show(ctx0, sub) {
+      const data = await loadMine(ctx0.profile);
+      const raw = ctx0.shell;
+      const ctx = { ...ctx0, shell: (active, d, ...content) => raw(active, d, d.stale ? staleNote(d) : null, ...content) };
+      showingStale = !!data.stale;
+      repaint = () => show(ctx0, sub);
+      refreshStale = () => show(ctx0, sub);
       photosChanged = null;
       let m;
       if (sub === 'past') await showPast(ctx, data);
