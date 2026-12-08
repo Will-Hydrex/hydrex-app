@@ -89,12 +89,11 @@
       const more = el('button', { type: 'button', class: 'secondary', hidden: true }, 'Show more');
       const input = el('input', { type: 'search', id: 'history-search', autocomplete: 'off', enterkeyhint: 'search' });
       let term = '';
-      let cursor = '';
       let shown = 0;
 
       function textFilter(t) {
         const safe = t.replace(/[,()*"\\%]/g, ' ').trim();
-        return safe ? '&or=(client_name.ilike.*' + encodeURIComponent(safe) + '*,site_address.ilike.*' + encodeURIComponent(safe) + '*,purchase_order.ilike.*' + encodeURIComponent(safe) + '*)' : '';
+        return safe ? '&jobs.or=(client_name.ilike.*' + encodeURIComponent(safe) + '*,site_address.ilike.*' + encodeURIComponent(safe) + '*,purchase_order.ilike.*' + encodeURIComponent(safe) + '*)' : '';
       }
 
       function card(job) {
@@ -108,21 +107,37 @@
             'Job sheets: ' + sheets.length, 'Photos: ' + sheets.reduce((n, s) => n + photoCount(s), 0)].join(' · ')));
       }
 
-      // Completed and cancelled jobs, newest first by the day they were completed or cancelled.
-      async function page(filter, before) {
-        const done = 'completed_at=lt.' + encodeURIComponent(before) + '&status=eq.completed&order=completed_at.desc';
-        const gone = 'cancelled_at=lt.' + encodeURIComponent(before) + '&status=eq.cancelled&order=cancelled_at.desc';
-        const [a, b] = await Promise.all([
-          api.list('jobs?select=' + JOB + '&' + done + '&limit=' + (PAGE + 1) + filter),
-          api.list('jobs?select=' + JOB + '&' + gone + '&limit=' + (PAGE + 1) + filter),
-        ]);
-        return a.concat(b).sort((x, y) => readyDate(y).localeCompare(readyDate(x)));
+      // Completed and cancelled jobs, newest first by the day they were booked. Bookings are read newest
+      // first and each job is shown once (a job with several trucks has several bookings).
+      let offset = 0;
+      let exhausted = false;
+      let seen = new Set();
+      async function page(filter) {
+        const BATCH = 60;
+        const out = [];
+        while (out.length < PAGE && !exhausted) {
+          const rows = await api.list('bookings?select=id,start_at,jobs!inner(' + JOB + ')&jobs.status=in.(completed,cancelled)' + filter +
+            '&order=start_at.desc,id.asc&limit=' + BATCH + '&offset=' + offset);
+          let used = 0;
+          for (const r of rows) {
+            used++;
+            const j = r.jobs;
+            if (!j || seen.has(j.id)) continue;
+            seen.add(j.id);
+            out.push(j);
+            if (out.length === PAGE) break;
+          }
+          offset += used;
+          if (used === rows.length && rows.length < BATCH) exhausted = true;
+        }
+        return out;
       }
+      const bookedKey = (j) => (j.bookings || []).reduce((m, b) => (b.start_at > m ? b.start_at : m), '');
 
       async function run(reset) {
         count.className = 'muted'; count.textContent = 'Searching…';
         try {
-          if (reset) { box.replaceChildren(); cursor = '9999-12-31T00:00:00Z'; shown = 0; }
+          if (reset) { box.replaceChildren(); offset = 0; exhausted = false; seen = new Set(); shown = 0; }
           const day = parseDate(term);
           if (day === '') { count.className = 'error'; count.textContent = 'That is not a real date. Use dd/mm/yyyy, for example 30/11/2026.'; more.hidden = true; return; }
           let jobs;
@@ -134,19 +149,17 @@
             const hits = await api.list('bookings?select=job_id&start_at=lt.' + encodeURIComponent(end) + '&end_at=gt.' + encodeURIComponent(start));
             const ids = [...new Set(hits.map((h) => h.job_id))];
             jobs = ids.length
-              ? (await api.list('jobs?select=' + JOB + '&id=in.(' + ids.join(',') + ')&status=in.(completed,cancelled)')).sort((x, y) => readyDate(y).localeCompare(readyDate(x)))
+              ? (await api.list('jobs?select=' + JOB + '&id=in.(' + ids.join(',') + ')&status=in.(completed,cancelled)')).sort((x, y) => bookedKey(y).localeCompare(bookedKey(x)))
               : [];
           } else {
-            const list = await page(textFilter(term), cursor);
-            hasMore = list.length > PAGE;
-            jobs = list.slice(0, PAGE);
-            if (jobs.length) cursor = readyDate(jobs[jobs.length - 1]);
+            jobs = await page(textFilter(term));
+            hasMore = !exhausted;
           }
           jobs.forEach((j) => box.append(card(j)));
           shown += jobs.length;
           more.hidden = !hasMore;
           count.textContent = shown
-            ? 'Showing ' + shown + (shown === 1 ? ' job' : ' jobs') + (term ? ' for "' + term + '"' : ', newest first') + '.'
+            ? 'Showing ' + shown + (shown === 1 ? ' job' : ' jobs') + (term ? ' for "' + term + '"' : ', newest booked first') + '.'
             : (term ? 'No completed or cancelled jobs match "' + term + '".' : 'No completed or cancelled jobs yet.');
         } catch (e) {
           count.className = 'error'; count.textContent = e.message || 'The search did not work. Try again.'; more.hidden = true;

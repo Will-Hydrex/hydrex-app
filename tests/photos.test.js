@@ -103,3 +103,21 @@ test('a photo not yet uploaded can be taken off the phone', async () => {
   assert.strictEqual(s.pending(), 0);
   assert.strictEqual(db.m.size, 0);
 });
+
+test('removing a sent photo deletes the file and then its record', async () => {
+  const api = fakeApi(); const calls = [];
+  api.removeFile = async (b, p) => { calls.push('file:' + b + '/' + p); };
+  api.remove = async (t, id) => { calls.push('record:' + t + '/' + id); };
+  const s = make(fakeDb(), api, { value: true });
+  await s.removeSent({ id: 'r1', storage_path: 'sheet1/r1.jpg' });
+  assert.deepStrictEqual(calls, ['file:job-photos/sheet1/r1.jpg', 'record:job_sheet_photos/r1']);
+});
+
+test('if the file cannot be removed the record is kept and the error is shown', async () => {
+  const api = fakeApi(); const calls = [];
+  api.removeFile = async () => { throw new Error('No signal'); };
+  api.remove = async () => { calls.push('record'); };
+  const s = make(fakeDb(), api, { value: true });
+  await assert.rejects(() => s.removeSent({ id: 'r1', storage_path: 'x' }), /No signal/);
+  assert.deepStrictEqual(calls, []);
+});

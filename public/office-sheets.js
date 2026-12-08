@@ -43,8 +43,9 @@
         const remove = el('button', { type: 'button', class: 'danger', onclick: async () => {
           if (!window.confirm('Remove this photo from the job sheet? This cannot be undone.')) return;
           try {
+            // File first, then its record, so a photo is never left half removed. Trying again is safe.
+            await api.removeFile('job-photos', photo.storage_path);
             await api.remove('job_sheet_photos', photo.id);
-            try { await api.removeFile('job-photos', photo.storage_path); } catch (e) { /* an unused private file is harmless */ }
             closeView();
             onRemoved();
           } catch (e) { note.className = 'status error'; note.textContent = e.message; }

@@ -44,9 +44,11 @@
     }
 
     // Takes a sent photo off (only allowed while the sheet is a draft; the database enforces it).
+    // Removes the stored file first, then its record, so a photo is never left behind half removed.
+    // If the file cannot be removed the record stays and the error is shown; trying again is safe.
     async function removeSent(photo) {
+      await api.removeFile(BUCKET, photo.storage_path);
       await api.remove('job_sheet_photos', photo.id);
-      try { await api.removeFile(BUCKET, photo.storage_path); } catch (e) { /* an unused private file is harmless */ }
     }
 
     function sync() {
