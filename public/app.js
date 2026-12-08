@@ -148,7 +148,7 @@
   let current = null; // the signed-in office person, so the menu works without reloading
 
   function menu(active) {
-    const links = [['#/', 'Week'], ['#/jobs', 'Jobs'], ['#/trucks', 'Trucks'], ['#/staff', 'Staff']];
+    const links = [['#/', 'Week'], ['#/jobs', 'Jobs'], ['#/sheets', 'Job sheets'], ['#/trucks', 'Trucks'], ['#/staff', 'Staff']];
     if (current && current.drives) links.push(['#/my', 'My jobs']);
     return el(
       'nav',
@@ -180,6 +180,8 @@
     const hash = location.hash.replace(/^#/, '') || '/';
     let m;
     if (hash === '/my' || hash.startsWith('/my/')) return { name: 'my' };
+    if (hash === '/sheets') return { name: 'sheets' };
+    if ((m = hash.match(new RegExp('^/sheet/' + ID + '$')))) return { name: 'sheet', id: m[1] };
     if (['/jobs', '/trucks', '/staff'].includes(hash)) return { name: hash.slice(1) };
     if (hash === '/new') return { name: 'form' };
     if (hash === '/downtime/new') return { name: 'downtime' };
@@ -195,6 +197,7 @@
     if (r.name === 'week') return '#/';
     if (r.name === 'downtime') return '#/';
     if (r.name === 'my') return '#/my';
+    if (r.name === 'sheets' || r.name === 'sheet') return '#/sheets';
     if (r.name === 'trucks' || r.name === 'staff') return '#/' + r.name;
     return '#/jobs';
   }
@@ -206,7 +209,9 @@
     if (r.name === 'my') { await showFieldRoute(profile, 'office'); return; }
     officePage(profile, menuFor(r), el('p', { class: 'muted' }, 'Loading…'));
     try {
-      if (r.name === 'trucks') await showTrucks(profile);
+      if (r.name === 'sheets') await OS.showList(profile);
+      else if (r.name === 'sheet') await OS.showSheet(profile, r.id);
+      else if (r.name === 'trucks') await showTrucks(profile);
       else if (r.name === 'staff') await showStaff(profile);
       else if (r.name === 'jobs') await showJobs(profile);
       else if (r.name === 'job') await showJob(profile, r.id);
@@ -307,6 +312,8 @@
     return rows[0] || null;
   }
 
+  const OS = HydrexOfficeSheets.create({ api, el, S, officePage, statusLine, personName });
+
   async function showJob(profile, id) {
     const job = await loadJob(id);
     if (!job) {
@@ -350,6 +357,8 @@
         job.cancellation_charge === 'charge' ? 'Remove charge' : 'Charge last-minute cancellation')
       : null;
 
+    const sheetsSection = await OS.jobSection(job.id, bookings, job.status === 'cancelled');
+
     officePage(
       profile,
       '#/jobs',
@@ -371,7 +380,7 @@
         chargeButton,
         status.line),
       el('h2', { class: 'list-title' }, 'Job sheets and photos'),
-      el('p', { class: 'muted' }, 'Job sheets are built in the next step.')
+      sheetsSection
     );
   }
 
