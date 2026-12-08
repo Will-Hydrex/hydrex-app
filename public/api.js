@@ -161,8 +161,14 @@
       if (res.status === 409 || body.code === '23505') {
         return new AppError('duplicate', 'That name is already in use.');
       }
-      if (body.code === '42501' && body.message && body.message.startsWith('You cannot')) {
+      if ((body.code === '42501' && body.message && body.message.startsWith('You cannot')) || body.code === 'P0001') {
         return new AppError('denied', body.message);
+      }
+      if (body.code === '23503') {
+        return new AppError('denied', 'A truck that already has a job sheet cannot be taken off the job.');
+      }
+      if (body.code === '23514') {
+        return new AppError('denied', 'Check the dates and times, and that the client name is filled in.');
       }
       if (res.status === 401 || res.status === 403) {
         return new AppError('denied', 'You are not allowed to make that change.');
@@ -181,6 +187,17 @@
       const rows = await res.json();
       if (!rows.length) throw new AppError('denied', 'You are not allowed to make that change.');
       return rows[0];
+    }
+
+    // Runs a database function (used to save a job and its trucks in one step).
+    async function rpc(name, args) {
+      const res = await rest('rpc/' + name, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(args),
+      });
+      if (!res.ok) throw await saveFailure(res);
+      return res.json();
     }
 
     async function insert(table, row) {
@@ -216,6 +233,7 @@
       list,
       update,
       insert,
+      rpc,
       hasSession: () => !!session,
       email: () => (session && session.user && session.user.email) || '',
     };

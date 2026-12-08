@@ -64,7 +64,11 @@ label { font-weight: 600; }
 
 input[type='email'],
 input[type='password'],
-input[type='text'] {
+input[type='text'],
+input[type='tel'],
+input[type='date'],
+input[type='time'],
+textarea {
   width: 100%;
   min-height: 52px;
   padding: 0 12px;
@@ -74,6 +78,10 @@ input[type='text'] {
   background: #fff;
   color: var(--ink);
 }
+
+textarea { min-height: 96px; padding: 10px 12px; font-family: inherit; }
+input[type='date'],
+input[type='time'] { appearance: none; -webkit-appearance: none; text-align: left; }
 
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
 .check input { width: 24px; height: 24px; }
@@ -175,4 +183,46 @@ button.secondary:disabled { opacity: 0.6; cursor: default; }
   color: #7a3300;
   font-weight: 700;
   text-decoration: none;
+}
+
+/* Links that look like buttons */
+a.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 18px;
+  text-decoration: none;
+}
+a.button.primary { background: var(--blue); color: #fff; }
+a.button.secondary { border: 1px solid var(--blue); background: #fff; color: var(--blue-dark); }
+a.button + .page-title,
+.page > a.button { margin-bottom: 12px; }
+button.danger {
+  min-height: 56px; padding: 0 16px; border: 0; border-radius: 10px;
+  background: #7a2e00; color: #fff; font-weight: 700; font-size: 18px;
+}
+[hidden] { display: none !important; }
+
+.menu { flex-wrap: wrap; }
+.menu-link { min-width: 70px; }
+
+.list-title { margin: 20px 0 4px; }
+.job-row {
+  display: flex; flex-direction: column; gap: 2px; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 12px; background: #fff;
+  color: var(--ink); text-decoration: none;
+}
+.pick-row { display: flex; flex-direction: column; gap: 6px; }
+button.pick {
+  min-height: 52px; padding: 0 14px; text-align: left; border-radius: 10px;
+  border: 1px solid var(--blue); background: #fff; color: var(--blue-dark); font-weight: 700; font-size: 18px;
+}
+button.pick.on { background: #e3f1fb; border-width: 2px; }
+.clash, .ask {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  border: 2px solid #9a3a00; border-radius: 8px; background: #ffe8d6; color: #5c2300;
 }
