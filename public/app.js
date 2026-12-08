@@ -149,6 +149,7 @@
 
   function menu(active) {
     const links = [['#/', 'Week'], ['#/jobs', 'Jobs'], ['#/trucks', 'Trucks'], ['#/staff', 'Staff']];
+    if (current && current.drives) links.push(['#/my', 'My jobs']);
     return el(
       'nav',
       { class: 'menu', 'aria-label': 'Office menu' },
@@ -178,6 +179,7 @@
   function route() {
     const hash = location.hash.replace(/^#/, '') || '/';
     let m;
+    if (hash === '/my' || hash.startsWith('/my/')) return { name: 'my' };
     if (['/jobs', '/trucks', '/staff'].includes(hash)) return { name: hash.slice(1) };
     if (hash === '/new') return { name: 'form' };
     if (hash === '/downtime/new') return { name: 'downtime' };
@@ -192,6 +194,7 @@
   function menuFor(r) {
     if (r.name === 'week') return '#/';
     if (r.name === 'downtime') return '#/';
+    if (r.name === 'my') return '#/my';
     if (r.name === 'trucks' || r.name === 'staff') return '#/' + r.name;
     return '#/jobs';
   }
@@ -200,6 +203,7 @@
     const profile = current;
     const r = route();
     window.scrollTo(0, 0);
+    if (r.name === 'my') { await showFieldRoute(profile, 'office'); return; }
     officePage(profile, menuFor(r), el('p', { class: 'muted' }, 'Loading…'));
     try {
       if (r.name === 'trucks') await showTrucks(profile);
@@ -1023,24 +1027,52 @@
     );
   }
 
-  function showField(profile, bookings) {
-    render(
-      ...page(
-        profile,
-        el(
-          'section',
-          { class: 'card' },
-          el('h1', null, 'My jobs'),
-          el('p', null, 'Signed in. Your jobs and job sheets come next.'),
-          el('ul', { class: 'stats' }, stat('Your bookings', bookings))
-        )
-      )
-    );
+  // ---------- Field screens (drivers, and office people who also drive) ----------
+
+  const store = HydrexSheets.createSheetStore({
+    storage: window.localStorage, api, newId: () => crypto.randomUUID(),
+  });
+  let field = null;
+
+  // Draws a field screen with the bottom tabs. mode is 'field' (a driver) or 'office' (Will, driving).
+  function fieldShell(ctx, active, data, ...content) {
+    const unread = data.unread.length;
+    const tabs = el('nav', { class: 'tabs', 'aria-label': 'Field menu' },
+      el('a', { href: ctx.base, class: 'tab', 'aria-current': active === 'jobs' ? 'page' : false }, 'My jobs'),
+      el('a', { href: ctx.base + 'alerts', class: 'tab', 'aria-current': active === 'alerts' ? 'page' : false },
+        'Alerts', unread ? el('span', { class: 'count' }, String(unread)) : null),
+      ctx.mode === 'field' ? el('button', { type: 'button', class: 'tab', onclick: signOut }, 'Sign out') : null);
+    const banner = el('p', { id: 'sync-banner', class: 'sync-banner', role: 'status', hidden: true });
+    const main = el('main', { class: 'page has-tabs' }, ...content);
+    if (ctx.mode === 'office') render(header(ctx.profile), el('main', { class: 'page' }, menu('#/my'), banner, ...content), tabs);
+    else render(header(ctx.profile), banner, main, tabs);
+    field.paintBanner();
+  }
+
+  async function showFieldRoute(profile, mode) {
+    if (!field) {
+      field = HydrexField.create({ api, store, el, flat, S: HydrexSchedule, personName, showLogin });
+      field.start();
+    }
+    const hash = location.hash.replace(/^#/, '') || '/';
+    const base = mode === 'office' ? '#/my/' : '#/';
+    const sub = mode === 'office' ? hash.replace(/^\/my\/?/, '') : hash.replace(/^\//, '');
+    const ctx = { profile, mode, base, shell: (active, data, ...content) => fieldShell(ctx, active, data, ...content) };
+    window.scrollTo(0, 0);
+    try {
+      await field.show(ctx, sub);
+    } catch (e) {
+      if (e.code === 'signed_out') { showLogin(e.message); return; }
+      const retry = el('button', { type: 'button', class: 'primary', onclick: () => showFieldRoute(profile, mode) }, 'Try again');
+      const box = el('section', { class: 'card' }, el('p', { class: 'error' }, e.message || 'Something went wrong.'), retry);
+      if (mode === 'office') officePage(profile, '#/my', box); else render(...page(profile, box));
+    }
   }
 
   async function signOut() {
     await api.signOut();
     current = null;
+    fieldProfile = null;
     showLogin('');
   }
 
@@ -1058,9 +1090,11 @@
         showWaiting(profile);
       } else if (profile.role === 'office') {
         current = profile;
+        profile.drives = (await api.count('bookings', 'driver_id=eq.' + profile.id)) > 0;
         await showOfficeRoute();
       } else {
-        showField(profile, await api.count('bookings'));
+        fieldProfile = profile;
+        await showFieldRoute(profile, 'field');
       }
     } catch (e) {
       if (e.code === 'signed_out') showLogin(e.message);
@@ -1068,8 +1102,10 @@
     }
   }
 
+  let fieldProfile = null;
   window.addEventListener('hashchange', () => {
     if (current) showOfficeRoute();
+    else if (fieldProfile) showFieldRoute(fieldProfile, 'field');
   });
 
   start();

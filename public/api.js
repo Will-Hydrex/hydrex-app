@@ -189,6 +189,27 @@
       return rows[0];
     }
 
+    // Changes every row that matches a filter, e.g. updateWhere('notifications', 'read_at=is.null', {...}).
+    async function updateWhere(table, filter, changes) {
+      const res = await rest(table + '?' + filter, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify(changes),
+      });
+      if (!res.ok) throw await saveFailure(res);
+    }
+
+    // Saves a row, adding it or replacing the one with the same conflict column.
+    // Used for job sheets, whose id is made on the phone so they can be saved without signal.
+    async function upsert(table, row, conflict) {
+      const res = await rest(table + '?on_conflict=' + encodeURIComponent(conflict || 'id'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(row),
+      });
+      if (!res.ok) throw await saveFailure(res);
+    }
+
     // Deletes one row by id. Nothing deleted means not allowed.
     async function remove(table, id) {
       const res = await rest(table + '?id=eq.' + encodeURIComponent(id), {
@@ -244,6 +265,8 @@
       list,
       update,
       insert,
+      upsert,
+      updateWhere,
       rpc,
       remove,
       hasSession: () => !!session,
