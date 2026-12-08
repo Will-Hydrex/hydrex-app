@@ -141,11 +141,57 @@
     }
 
     // Number of rows the signed-in person is allowed to see in a table.
-    async function count(table) {
-      const res = await rest(table + '?select=id', { method: 'HEAD', headers: { Prefer: 'count=exact' } });
+    async function count(table, filter) {
+      const res = await rest(table + '?select=id' + (filter ? '&' + filter : ''), { method: 'HEAD', headers: { Prefer: 'count=exact' } });
       if (!res.ok) throw failure(res);
       const total = Number((res.headers.get('content-range') || '').split('/')[1]);
       return Number.isFinite(total) ? total : 0;
+    }
+
+    // Reads rows. The path is a table name with filters, e.g. 'trucks?select=*&order=name'.
+    async function list(path) {
+      const res = await rest(path);
+      if (!res.ok) throw failure(res);
+      return res.json();
+    }
+
+    // Turns a refused save into a short message for the screen.
+    async function saveFailure(res) {
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 409 || body.code === '23505') {
+        return new AppError('duplicate', 'That name is already in use.');
+      }
+      if (body.code === '42501' && body.message && body.message.startsWith('You cannot')) {
+        return new AppError('denied', body.message);
+      }
+      if (res.status === 401 || res.status === 403) {
+        return new AppError('denied', 'You are not allowed to make that change.');
+      }
+      return failure(res);
+    }
+
+    // Saves one row by id and hands back the saved row. Nothing saved means not allowed.
+    async function update(table, id, changes) {
+      const res = await rest(table + '?id=eq.' + encodeURIComponent(id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify(changes),
+      });
+      if (!res.ok) throw await saveFailure(res);
+      const rows = await res.json();
+      if (!rows.length) throw new AppError('denied', 'You are not allowed to make that change.');
+      return rows[0];
+    }
+
+    async function insert(table, row) {
+      const res = await rest(table, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify(row),
+      });
+      if (!res.ok) throw await saveFailure(res);
+      const rows = await res.json();
+      return rows[0];
     }
 
     async function signOut() {
@@ -167,6 +213,9 @@
       signOut,
       getProfile,
       count,
+      list,
+      update,
+      insert,
       hasSession: () => !!session,
       email: () => (session && session.user && session.user.email) || '',
     };
