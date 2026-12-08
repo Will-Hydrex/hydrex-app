@@ -2,9 +2,9 @@
 // Lets the app open with no signal. The app's own files are kept on the phone and refreshed
 // whenever there is signal, so a new version arrives by itself. Data from Supabase is never
 // stored here: the jobs shown with no signal come from the app's own saved copy.
-const CACHE = 'hydrex-app-v1';
+const CACHE = 'hydrex-app-v2';
 const FILES = ['./', 'style.css', 'api.js', 'schedule.js', 'sheets.js', 'photos.js', 'field.js', 'office-sheets.js', 'office-billing.js', 'app.js',
-  'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+  'manifest.webmanifest', 'logo.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const SLOW = 3000; // on weak signal, use the saved copy after 3 seconds
 
 self.addEventListener('install', (event) => {

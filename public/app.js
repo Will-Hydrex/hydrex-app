@@ -33,7 +33,7 @@
     return el(
       'header',
       { class: 'top' },
-      el('span', { class: 'brand' }, 'Hydrex'),
+      el('img', { class: 'brand-logo', src: 'logo.png', alt: 'Hydrex', width: 60, height: 52 }),
       profile
         ? el(
             'span',
